@@ -1,0 +1,72 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Text;
+
+class Program
+{
+    static void Main(string[] args)
+    {
+        string previousNetstatOutput = null;
+        while (true)
+        {
+            DateTime dateTime = DateTime.Now;
+            string currentNetstatOutput = GetNetstatOutput(".25:");
+            if (previousNetstatOutput != null)
+            {
+                string netstatDiff = GetNetstatDiff(previousNetstatOutput, currentNetstatOutput);
+                if (!string.IsNullOrWhiteSpace(netstatDiff))
+                {
+                    string[] lines = netstatDiff.Split('\n');
+                    foreach (string line in lines)
+                    {
+                        if (line.StartsWith(">"))
+                        {
+                            Console.WriteLine($"{dateTime} : New connection established: {line.Substring(2)}");
+                        }
+                        else if (line.StartsWith("<"))
+                        {
+                            Console.WriteLine($"{dateTime} : Connection closed: {line.Substring(2)}");
+                        }
+                    }
+                }
+            }
+            previousNetstatOutput = currentNetstatOutput;
+            System.Threading.Thread.Sleep(500);
+        }
+    }
+
+    static string GetNetstatOutput(string filter)
+    {
+        IPGlobalProperties properties = IPGlobalProperties.GetIPGlobalProperties();
+        TcpConnectionInformation[] connections = properties.GetActiveTcpConnections();
+        StringBuilder sb = new StringBuilder();
+        foreach (TcpConnectionInformation connection in connections)
+        {
+            if (connection.LocalEndPoint.ToString().Contains(filter))
+            {
+                sb.AppendLine($"{connection.LocalEndPoint} {connection.State}");
+            }
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    static string GetNetstatDiff(string previousNetstatOutput, string currentNetstatOutput)
+    {
+        string netstatDiff = string.Empty;
+        string[] previousNetstatLines = previousNetstatOutput.Split('\n');
+        string[] currentNetstatLines = currentNetstatOutput.Split('\n');
+        var diffQuery = (from previousLine in previousNetstatLines
+                         join currentLine in currentNetstatLines on previousLine equals currentLine into joinedLines
+                         from currentLine in joinedLines.DefaultIfEmpty()
+                         where currentLine == null || currentLine != previousLine
+                         select new { PreviousLine = previousLine.TrimEnd(), CurrentLine = (currentLine == null ? "" : currentLine.TrimEnd()) }).ToList();
+        if (diffQuery.Any())
+        {
+            netstatDiff = string.Join("\n", diffQuery.Select(diff => (diff.CurrentLine == "" ? "< " : "> ") + diff.PreviousLine));
+        }
+        return netstatDiff;
+    }
+}
